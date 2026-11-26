@@ -539,6 +539,13 @@ class DSparkDeepseekV4ForCausalLM(nn.Module):
     def process_weights_after_loading(self) -> None:
         self._finalize_moe()
         self._finalize_attn()
+        from ..common.host_offload import host_embed_enabled, move_weight_to_host
+
+        if host_embed_enabled():
+            # One row per draft position; replicated 129280 x 256 BF16.
+            move_weight_to_host(
+                self.model.markov_head.markov_w1, "DSpark Markov embedding"
+            )
 
     def _remap_dspark_name(self, name: str) -> str | None:
         """Map a checkpoint ``mtp.{i}.*`` name to this model's parameter path.

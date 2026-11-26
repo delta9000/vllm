@@ -1495,6 +1495,13 @@ class DeepseekV41LLMForCausalLM(
         self.model.finalize_mega_moe_weights()
         self.model.finalize_mhc_broadcast_weights()
         self.model.finalize_mega_attn_weights()
+        from ..common.host_offload import host_embed_enabled, move_weight_to_host
+
+        if host_embed_enabled() and isinstance(
+            self.model.embed_tokens, VocabParallelEmbedding
+        ):
+            # The DSpark draft aliases this module, so it follows.
+            move_weight_to_host(self.model.embed_tokens, "Token embedding")
 
     def get_expert_mapping(self) -> list[tuple[str, str, int, str]]:
         return self.model.get_expert_mapping()
