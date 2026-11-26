@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     VLLM_MOE_ALIGN_SMALL: bool = False
     VLLM_TRITON_GATE_GEMM: bool = True
     VLLM_DSV41_DECODE_BLACKLIST: str = "0,2,129262,129263,129264"
+    VLLM_DSV41_SHARD_MARKOV_PROJECTION: bool = True
     VLLM_DSV41_WO_A_ACT_QUANT: bool = False
     VLLM_ADAPTIVE_VERIFICATION_PROFILE_CONTEXT_LEN: int = 8192
     VLLM_USE_RAY_COMPILED_DAG_CHANNEL_TYPE: Literal["auto", "nccl", "shm"] = "auto"
@@ -1139,6 +1140,11 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # logits are set to -inf). Empty disables. Default: BOS, PAD, image tokens.
     "VLLM_DSV41_DECODE_BLACKLIST": lambda: os.getenv(
         "VLLM_DSV41_DECODE_BLACKLIST", "0,2,129262,129263,129264"
+    ),
+    # Shard the DSpark draft's Markov projection (markov_w2, vocab x rank) by
+    # vocabulary over TP instead of replicating it; 0 keeps it replicated.
+    "VLLM_DSV41_SHARD_MARKOV_PROJECTION": lambda: bool(
+        int(os.getenv("VLLM_DSV41_SHARD_MARKOV_PROJECTION", "1"))
     ),
     # Round the attention output to MXFP8 (e4m3, ue8m0 per 32) and back before
     # wo_a on SM 8.x, as the 1017 reference does (inference/model.py:787). The

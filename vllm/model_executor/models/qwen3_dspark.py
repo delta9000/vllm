@@ -66,8 +66,21 @@ class DSparkMarkovHead(nn.Module):
         prefix: str,
         quant_config: QuantizationConfig | None = None,
         retain_weight_for_gather: bool = False,
+        shard_projection: bool = False,
     ) -> None:
+        """``shard_projection`` splits ``markov_w2`` by vocabulary over the TP
+        group, as the LM head is: each rank reads 1/TP of the projection and
+        the logits processor all-gathers one vocab row per position. That
+        pays off when the projection read (vocab x rank per position) costs
+        more than a one-row gather, e.g. 66 MB vs ~40 us at TP8 on PCIe.
+        The gathered top-k path needs every candidate row, so it keeps the
+        projection replicated."""
         super().__init__()
+        if shard_projection and retain_weight_for_gather:
+            raise ValueError(
+                "A sharded Markov projection cannot serve the gathered top-k "
+                "bias; unset dspark_draft_topk or keep it replicated."
+            )
         self.markov_w1 = nn.Embedding(vocab_size, markov_rank)
         self.markov_w2 = ParallelLMHead(
             draft_vocab_size,
@@ -75,7 +88,7 @@ class DSparkMarkovHead(nn.Module):
             bias=False,
             quant_config=quant_config,
             prefix=maybe_prefix(prefix, "markov_w2"),
-            disable_tp=True,
+            disable_tp=not shard_projection,
         )
         self.markov_w2._retain_weight_for_gather = retain_weight_for_gather
         self.markov_w2.is_w4a16_nvfp4 = False

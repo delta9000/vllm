@@ -133,11 +133,20 @@ class DSparkDeepseekV4Model(nn.Module):
         draft_vocab_size = (
             getattr(config, "draft_vocab_size", None) or config.vocab_size
         )
+        # Shard markov_w2 by vocabulary unless the gathered top-k bias
+        # (dspark_draft_topk) needs every row on every rank. Replicated, each
+        # draft position reads all 129280 x 256 BF16 (66 MB, ~119 us on an
+        # A40); sharded at TP8 it reads 8 MB plus a one-row all-gather.
+        use_topk = getattr(config, "dspark_draft_topk", None) is not None
         self.markov_head = DSparkMarkovHead(
             config.vocab_size,
             draft_vocab_size,
             config.dspark_markov_rank,
             prefix=maybe_prefix(prefix, "markov_head"),
+            retain_weight_for_gather=use_topk,
+            shard_projection=(
+                not use_topk and envs.VLLM_DSV41_SHARD_MARKOV_PROJECTION
+            ),
         )
         self.confidence_head: DSparkConfidenceHead | None = None
         if getattr(config, "enable_confidence_head", True):
