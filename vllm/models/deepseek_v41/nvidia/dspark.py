@@ -348,6 +348,29 @@ class DSparkDeepseekV4ForCausalLM(nn.Module):
     def markov_bias(self, markov_embed: torch.Tensor) -> torch.Tensor:
         return self.model.markov_head.bias(markov_embed, self.logits_processor)
 
+    def apply_markov_bias_gathered(
+        self,
+        markov_embed: torch.Tensor,
+        logits: torch.Tensor,
+        values: torch.Tensor,
+        index: torch.Tensor,
+    ) -> torch.Tensor:
+        """Markov bias on the top-k base-logit candidates only
+        (speculative_config.dspark_draft_topk).
+
+        The dense bias reads all of the replicated ``markov_w2`` (vocab x
+        rank, 66 MB in BF16) once per draft position; this reads its k
+        candidate rows. The sampler and rejection test consume the truncated
+        proposal, so verification stays exact.
+        """
+        return self.model.markov_head.apply_bias_gathered(
+            markov_embed,
+            logits,
+            values,
+            index,
+            self.logits_processor.scale,
+        )
+
     def compute_confidence(
         self, head_hidden: torch.Tensor, markov_embed: torch.Tensor
     ) -> torch.Tensor:

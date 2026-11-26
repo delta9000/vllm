@@ -595,7 +595,8 @@ class SpeculativeConfig:
 
     dspark_draft_topk: int | None = Field(default=None, ge=1)
     """For Qwen3 DSpark drafting, evaluate the Markov projection only for the
-    top-k base-logit candidates. Requires draft tensor parallel size 1."""
+    top-k base-logit candidates. Requires draft tensor parallel size 1, except
+    for DeepSeek-V4.1 DSpark, whose Markov projection is replicated."""
 
     def compute_hash(self) -> str:
         """WARNING: Whenever a new field is added to this config,
@@ -1511,15 +1512,21 @@ class SpeculativeConfig:
                                 "dspark_draft_topk must be between 1 and the "
                                 f"draft vocabulary size ({draft_vocab_size})"
                             )
-                        if (
-                            "Qwen3DSparkModel"
-                            not in self.draft_model_config.architectures
-                            and _QWEN3_OMNI_DSPARK_ARCHITECTURE
-                            not in self.draft_model_config.architectures
+                        # DeepSeek-V4.1's DSpark replicates markov_w2 and
+                        # all-gathers the base logits, so every TP rank holds
+                        # the full candidate rows the gathered bias reads.
+                        if not any(
+                            arch in self.draft_model_config.architectures
+                            for arch in (
+                                "Qwen3DSparkModel",
+                                _QWEN3_OMNI_DSPARK_ARCHITECTURE,
+                                "DSparkV41DraftModel",
+                            )
                         ):
                             raise ValueError(
                                 "dspark_draft_topk is only supported by "
-                                "Qwen3DSparkModel and Qwen3OmniDSparkModel"
+                                "Qwen3DSparkModel, Qwen3OmniDSparkModel and "
+                                "DSparkV41DraftModel"
                             )
                         hf_config.dspark_draft_topk = dspark_draft_topk
 
